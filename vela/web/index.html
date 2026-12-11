@@ -909,11 +909,38 @@
     if (!EXAMPLES[name]) return;
     picker.appendChild(Object.assign(document.createElement("option"), { value: name, textContent: name }));
   });
+  // The Vega-Lite gallery and the chart types, as build.sh lists them. A page
+  // served without them (opened from disk) keeps the built-in examples only.
+  fetch("examples/index.json").then(function (r) { return r.ok ? r.json() : []; }).then(function (groups) {
+    groups.forEach(function (group) {
+      var optgroup = document.createElement("optgroup");
+      optgroup.label = group.label;
+      group.files.forEach(function (file) {
+        var name = file.replace(/^.*\//, "").replace(/\.vl\.json$/, "").replace(/_/g, " ");
+        optgroup.appendChild(Object.assign(document.createElement("option"), { value: "file:" + file, textContent: name }));
+      });
+      picker.appendChild(optgroup);
+    });
+  }).catch(function () {});
   picker.addEventListener("change", function () {
-    var chosen = EXAMPLES[picker.value];
+    var value = picker.value;
+    picker.value = "";
+    if (value.indexOf("file:") === 0) {
+      var file = value.slice(5);
+      fetch("examples/" + file).then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      }).then(function (text) {
+        specBox.value = JSON.stringify(JSON.parse(text), null, 2);
+        render();
+      }).catch(function (err) {
+        note("bad", "could not load " + file, [String(err.message || err)]);
+      });
+      return;
+    }
+    var chosen = EXAMPLES[value];
     if (!chosen) return;
     specBox.value = JSON.stringify(chosen, null, 2);
-    picker.value = "";
     render();
   });
 

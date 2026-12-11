@@ -113,6 +113,19 @@ done
 # The stand-in data sets, under the names the published examples ask for.
 mkdir -p "$OUT/data"
 cp "$WEB"/data/* "$OUT/data/"
+# Every Vega-Lite example the repository vendors, so the Examples list can load
+# any of them: the Vega-Lite gallery, and one specification per chart type.
+mkdir -p "$OUT/examples/gallery" "$OUT/examples/types"
+cp gallery/vela/tests/corpus/specs/*.vl.json "$OUT/examples/gallery/"
+cp gallery/vela/tests/chart_types/*.vl.json "$OUT/examples/types/"
+node --input-type=module -e "
+  import fs from 'fs';
+  const groups = [['Vega-Lite gallery', 'gallery'], ['Chart types', 'types']].map(([label, dir]) => ({
+    label,
+    files: fs.readdirSync('$OUT/examples/' + dir).filter((f) => f.endsWith('.vl.json')).sort().map((f) => dir + '/' + f),
+  }));
+  fs.writeFileSync('$OUT/examples/index.json', JSON.stringify(groups));
+" || exit 1
 if [ "$(cd "$OUT" && pwd)" != "$(cd "$STAGE" && pwd)" ]; then
   cp "$STAGE/vela_web.js" "$OUT/vela_web.js"
   cp "$STAGE/vela_targets.js" "$OUT/vela_targets.js"
