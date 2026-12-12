@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vela — trading workspace</title>
+<style>
+  /* The terminal look: dark panels, one-pixel rules, numbers in a mono face so
+     that a column of prices lines up. Nothing here is a chart — the charts are
+     SVG that Vela wrote, and this stylesheet only says where they sit. */
+  :root {
+    color-scheme: dark;
+    --bg: #0a0d11;
+    --panel: #0f1318;
+    --panel-2: #121820;
+    --line: #1d242d;
+    --ink: #d7dce3;
+    --muted: #8a93a1;
+    --up: #26a69a;
+    --down: #ef5350;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  a { color: #7aa9dd; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  header {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    padding: 11px 14px; border-bottom: 1px solid var(--line);
+    background: var(--panel-2);
+  }
+  header h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+  header .grow { flex: 1; }
+  header p { margin: 0; color: var(--muted); font-size: 12px; max-width: 72ch; }
+
+  main {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr) 272px;
+    gap: 1px;
+    background: var(--line);
+    min-height: calc(100vh - 300px);
+  }
+  @media (max-width: 1180px) { main { grid-template-columns: minmax(0, 1fr); } }
+  aside, section { background: var(--bg); min-width: 0; display: flex; flex-direction: column; }
+
+  .bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; background: var(--panel-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .bar strong {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--muted); font-weight: 600;
+  }
+  .bar .grow { flex: 1; }
+  .pill {
+    font: 11px/1 var(--mono); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 3px; padding: 3px 5px;
+  }
+
+  .last { font: 600 15px/1 var(--mono); }
+  .chg { font: 12px/1 var(--mono); }
+  .up { color: var(--up); }
+  .down { color: var(--down); }
+
+  /* A chart region. The SVG Vela writes carries its own background, so the
+     panel shows through only where Vela drew nothing. */
+  .plot { overflow: auto; padding: 0; }
+  .plot svg { display: block; }
+
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 86px 68px 54px;
+    align-items: center; gap: 6px;
+    padding: 5px 10px; border-bottom: 1px solid var(--line);
+  }
+  .row:last-child { border-bottom: 0; }
+  .row .sym { font: 12px/1.2 var(--mono); }
+  .row .px { font: 12px/1.2 var(--mono); text-align: right; }
+  .row .chg { text-align: right; }
+  .row .spark { width: 86px; overflow: hidden; }
+  .row .spark svg { display: block; }
+
+  /* The order book is a table rather than a chart: a row of numbers with a bar
+     behind it, which is what the depth of a level IS — a width, not a mark. */
+  .book { padding: 4px 0; }
+  .level {
+    display: grid; grid-template-columns: 1fr 66px;
+    align-items: center; gap: 8px;
+    padding: 2px 10px; font: 11.5px/1.5 var(--mono);
+    background-image: linear-gradient(to left, var(--depth), var(--depth));
+    background-repeat: no-repeat;
+    background-position: right center;
+    background-size: calc(var(--size) * 1%) 100%;
+  }
+  .level .qty { text-align: right; color: var(--muted); }
+  .level.ask { color: var(--down); }
+  .level.bid { color: var(--up); }
+  .mid {
+    display: flex; justify-content: space-between; gap: 8px;
+    margin: 3px 0; padding: 4px 10px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    font: 11.5px/1.5 var(--mono); color: var(--muted);
+  }
+
+  .stats { padding: 6px 10px; }
+  .stats div {
+    display: flex; justify-content: space-between; gap: 8px;
+    padding: 2px 0; font: 11.5px/1.6 var(--mono);
+  }
+  .stats span:first-child { color: var(--muted); }
+
+  .note { padding: 10px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+  .note code { font-family: var(--mono); font-size: 11.5px; }
+  .bad { color: #f0a892; }
+  .bad ul { margin: 4px 0 0; padding-left: 18px; }
+  .bad li { font-family: var(--mono); font-size: 11.5px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Vela — trading workspace</h1>
+  <span class="pill">Vega-Lite → Vela</span>
+  <span class="grow"></span>
+  <p>
+    A watchlist, a candlestick pane with volume and cumulative delta, and an order book.
+    Every chart here is a Vega-Lite specification handed to Vela — the same runtime the
+    <a href="./">paste-a-specification page</a> uses — and what comes back is SVG.
+    The prices are <strong>invented</strong>: a seeded walk, not a market feed.
+  </p>
+</header>
+
+<main>
+  <aside>
+    <div class="bar"><strong>Watchlist</strong><span class="grow"></span><span class="pill">30 h</span></div>
+    <div id="watch"></div>
+  </aside>
+
+  <section>
+    <div class="bar">
+      <strong id="title">BTCUSDT</strong>
+      <span class="pill">15m</span>
+      <span class="grow"></span>
+      <span class="last" id="last">…</span>
+      <span class="chg" id="change"></span>
+    </div>
+    <div class="plot" id="price"></div>
+    <div class="bar">
+      <strong>Price · volume · cumulative volume delta</strong>
+      <span class="grow"></span>
+      <span class="pill" id="drawCommands"></span>
+    </div>
+  </section>
+
+  <aside>
+    <div class="bar"><strong>Order book</strong><span class="grow"></span><span class="pill" id="spreadLabel"></span></div>
+    <div class="book" id="book"></div>
+    <div class="bar"><strong>Session</strong></div>
+    <div class="stats" id="stats"></div>
+  </aside>
+</main>
+
+<footer class="note">
+  Nothing on this page positions a mark: the pane and the six sparklines are Vega-Lite
+  specifications, compiled and drawn by the runtime in <code>vela/src</code>, and returned
+  as finished SVG. The order book is a table, because a depth level is a width and not a
+  chart. Invented numbers, seeded, so the page draws the same picture on every reload.
+</footer>
+
+<script src="vela_web.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- the colours, and the face a chart is drawn in -------------------------
+  // A chart with no background of its own is drawn on white, so each
+  // specification states the panel's, and the panel and the chart agree.
+  var PANEL = "#0f1318";
+  var UP = "#26a69a", DOWN = "#ef5350";
+  var MUTED = "#8a93a1", GRID = "#191f27", AXIS = "#2b333d";
+
+  // ---- the invented market -------------------------------------------------
+  // A seeded generator rather than Math.random: a chart that moves when nothing
+  // has traded is a chart that cannot be compared to the one before it.
+  function seeded(seed) {
+    return function () {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Fifteen-minute candles, ending now: the last candle is the current price.
+  var START = Date.UTC(2025, 4, 12, 0, 0, 0);
+  var STEP = 15 * 60 * 1000;
+
+  function candles(seed, first, count) {
+    var rand = seeded(seed), price = first;
+    var rows = [], cvd = 0;
+    for (var i = 0; i < count; i++) {
+      var open = price;
+      var move = (rand() - 0.5) * first * 0.004;
+      var close = open + move;
+      var high = Math.max(open, close) + rand() * first * 0.0018;
+      var low = Math.min(open, close) - rand() * first * 0.0018;
+      var volume = Math.round(20 + rand() * 90 + Math.abs(move) / first * 9000);
+      // The delta is the volume that traded on the way up minus the volume that
+      // traded on the way down; the cumulative sum is the pane below.
+      var delta = volume * ((close >= open ? 1 : -1) * (0.25 + rand() * 0.75));
+      cvd = cvd + delta;
+      rows.push({
+        t: new Date(START + i * STEP).toISOString(),
+        open: open, high: high, low: low, close: close,
+        volume: volume, cvd: Math.round(cvd)
+      });
+      price = close;
+    }
+    return rows;
+  }
+
+  // A watchlist is a name, a last price and a sparkline of the closes behind it.
+  var SYMBOLS = [
+    { name: "BTCUSDT", seed: 11, first: 51280 },
+    { name: "ETHUSDT", seed: 23, first: 2684.5 },
+    { name: "SOLUSDT", seed: 37, first: 168.42 },
+    { name: "BNBUSDT", seed: 41, first: 596.7 },
+    { name: "XRPUSDT", seed: 59, first: 2.184 },
+    { name: "ADAUSDT", seed: 71, first: 0.7612 }
+  ];
+
+  function closes(seed, first, count) {
+    var rand = seeded(seed), price = first, rows = [];
+    for (var i = 0; i < count; i++) {
+      price = price * (1 + (rand() - 0.5) * 0.012);
+      rows.push({ i: i, c: price });
+    }
+    return rows;
+  }
+
+  function fmt(v) {
+    if (v >= 1000) {
+      return v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+    return v >= 10 ? v.toFixed(2) : v >= 1 ? v.toFixed(3) : v.toFixed(4);
+  }
+
+  function fmtVolume(v) {
+    if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+    if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+    return String(Math.round(v));
+  }
+
+  // ---- the specifications -------------------------------------------------
+  // Only what the runtime draws: a rule and a bar for a candle, a bar for the
+  // volume, a bar for the delta, and a line for a sparkline.
+
+  function axisColours(extra) {
+    var base = {
+      title: "", labelColor: MUTED, domainColor: AXIS, tickColor: AXIS
+    };
+    var out = {}, k;
+    for (k in base) out[k] = base[k];
+    for (k in extra || {}) out[k] = extra[k];
+    return out;
+  }
+
+  function priceSpec(rows) {
+    var xStated = { field: "t", type: "temporal", axis: null };
+    var xLabelled = {
+      field: "t", type: "temporal",
+      axis: axisColours({
+        format: "%H:%M", labelAngle: -35, labelAlign: "right",
+        labelBaseline: "middle", gridColor: GRID
+      })
+    };
+
+    return {
+      "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+      background: PANEL,
+      width: 720,
+      spacing: 8,
+      bounds: "flush",
+      data: { values: rows },
+      vconcat: [
+        {
+          height: 296,
+          layer: [
+            {
+              mark: "rule",
+              encoding: {
+                x: xStated,
+                y: { field: "low", type: "quantitative", scale: { zero: false },
+                     axis: axisColours({ gridColor: GRID }) },
+                y2: { field: "high" }
+              }
+            },
+            {
+              mark: "bar",
+              encoding: {
+                x: xStated,
+                y: { field: "open", type: "quantitative" },
+                y2: { field: "close" },
+                color: {
+                  condition: { test: "datum.open < datum.close", value: UP },
+                  value: DOWN
+                }
+              }
+            }
+          ]
+        },
+        {
+          height: 62,
+          mark: "bar",
+          encoding: {
+            x: xStated,
+            y: { field: "volume", type: "quantitative", axis: null },
+            color: {
+              condition: { test: "datum.open <= datum.close", value: UP },
+              value: DOWN
+            }
+          }
+        },
+        {
+          height: 84,
+          mark: "bar",
+          encoding: {
+            x: xLabelled,
+            y: { field: "cvd", type: "quantitative",
+                 axis: axisColours({ gridColor: GRID }) },
+            color: {
+              condition: { test: "datum.cvd < 0", value: DOWN },
+              value: UP
+            }
+          }
+        }
+      ],
+      config: { view: { stroke: null } }
+    };
+  }
+
+  // 76 by 26 is the size of the cell it is put in: a sparkline that has to be
+  // scaled to fit is a sparkline whose line thickness stops meaning anything.
+  function sparkSpec(rows, colour) {
+    return {
+      "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+      background: PANEL,
+      width: 76, height: 26,
+      data: { values: rows },
+      mark: { type: "line", color: colour, strokeWidth: 1.25 },
+      encoding: {
+        x: { field: "i", type: "quantitative", axis: null },
+        y: { field: "c", type: "quantitative", axis: null, scale: { zero: false } }
+      },
+      config: { view: { stroke: null } }
+    };
+  }
+
+  // ---- drawing ------------------------------------------------------------
+
+  function draw(el, spec) {
+    var answer;
+    try {
+      answer = VelaWeb.renderAnswer(JSON.stringify(spec), "", false);
+    } catch (err) {
+      failed(el, "the runtime threw: " + (err && err.message ? err.message : String(err)));
+      return null;
+    }
+    if (!answer.ok) {
+      failed(el, "Vela will not draw this:", answer.errors || []);
+      return null;
+    }
+    el.innerHTML = answer.svg;
+    return answer;
+  }
+
+  function failed(el, title, lines) {
+    var box = document.createElement("div");
+    box.className = "note bad";
+    box.appendChild(Object.assign(document.createElement("div"), { textContent: title }));
+    if (lines && lines.length) {
+      var ul = document.createElement("ul");
+      lines.forEach(function (line) {
+        ul.appendChild(Object.assign(document.createElement("li"), { textContent: line }));
+      });
+      box.appendChild(ul);
+    }
+    el.appendChild(box);
+  }
+
+  // ---- the page -----------------------------------------------------------
+
+  var main = SYMBOLS[0];
+  var rows = candles(main.seed, main.first, 120);
+  var last = rows[rows.length - 1].close;
+  var first = rows[0].open;
+  var change = (last - first) / first * 100;
+
+  $("title").textContent = main.name;
+  $("last").textContent = fmt(last);
+  $("change").textContent = (change >= 0 ? "+" : "") + change.toFixed(2) + "%";
+  $("change").className = "chg " + (change >= 0 ? "up" : "down");
+
+  var answer = draw($("price"), priceSpec(rows));
+  if (answer) $("drawCommands").textContent = answer.commands + " draw commands";
+
+  // The watchlist: every row is its own specification and its own render, so a
+  // symbol the runtime refuses leaves the other five on screen.
+  var watch = $("watch");
+  SYMBOLS.forEach(function (symbol) {
+    var series = closes(symbol.seed, symbol.first, 40);
+    var now = series[series.length - 1].c;
+    var then = series[0].c;
+    var move = (now - then) / then * 100;
+
+    var row = document.createElement("div");
+    row.className = "row";
+    row.appendChild(Object.assign(document.createElement("div"), {
+      className: "sym", textContent: symbol.name
+    }));
+    var spark = document.createElement("div");
+    spark.className = "spark";
+    row.appendChild(spark);
+    row.appendChild(Object.assign(document.createElement("div"), {
+      className: "px", textContent: fmt(now)
+    }));
+    row.appendChild(Object.assign(document.createElement("div"), {
+      className: "chg " + (move >= 0 ? "up" : "down"),
+      textContent: (move >= 0 ? "+" : "") + move.toFixed(2) + "%"
+    }));
+    watch.appendChild(row);
+
+    draw(spark, sparkSpec(series, move >= 0 ? UP : DOWN));
+  });
+
+  // The book: five levels each side, a step apart, sizes from the same
+  // generator. The width of a level is its size against the largest one.
+  var rand = seeded(97);
+  var step = last * 0.00035;
+  var levels = [], size, i;
+  for (i = 5; i >= 1; i--) {
+    size = 0.5 + rand() * 6;
+    levels.push({ price: last + i * step, size: size, side: "ask" });
+  }
+  for (i = 1; i <= 5; i++) {
+    size = 0.5 + rand() * 6;
+    levels.push({ price: last - i * step, size: size, side: "bid" });
+  }
+  var biggest = 0;
+  levels.forEach(function (level) { biggest = Math.max(biggest, level.size); });
+
+  var book = $("book"), filled = 0;
+  levels.forEach(function (level) {
+    if (level.side === "bid" && filled === 0) {
+      filled = 1;
+      var mid = document.createElement("div");
+      mid.className = "mid";
+      mid.appendChild(Object.assign(document.createElement("span"), { textContent: "Spread " + (2 * step).toFixed(2) }));
+      mid.appendChild(Object.assign(document.createElement("span"), { textContent: "mid " + fmt(last) }));
+      book.appendChild(mid);
+    }
+    var el = document.createElement("div");
+    el.className = "level " + level.side;
+    el.style.setProperty("--size", (level.size / biggest * 100).toFixed(1));
+    el.style.setProperty("--depth",
+      level.side === "ask" ? "rgba(239,83,80,0.13)" : "rgba(38,166,154,0.13)");
+    el.appendChild(Object.assign(document.createElement("span"), { textContent: fmt(level.price) }));
+    el.appendChild(Object.assign(document.createElement("span"), {
+      className: "qty", textContent: level.size.toFixed(3)
+    }));
+    book.appendChild(el);
+  });
+  $("spreadLabel").textContent = (2 * step).toFixed(2);
+
+  // The session's own numbers, taken from the same candles rather than typed in.
+  var high = rows[0].high, low = rows[0].low, volume = 0;
+  rows.forEach(function (r) {
+    high = Math.max(high, r.high);
+    low = Math.min(low, r.low);
+    volume = volume + r.volume;
+  });
+  [
+    ["Open", fmt(first)],
+    ["High", fmt(high)],
+    ["Low", fmt(low)],
+    ["Close", fmt(last)],
+    ["Volume", fmtVolume(volume)],
+    ["Candles", String(rows.length)]
+  ].forEach(function (pair) {
+    var el = document.createElement("div");
+    el.appendChild(Object.assign(document.createElement("span"), { textContent: pair[0] }));
+    el.appendChild(Object.assign(document.createElement("span"), { textContent: pair[1] }));
+    $("stats").appendChild(el);
+  });
+})();
+</script>
+</body>
+</html>

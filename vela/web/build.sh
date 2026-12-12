@@ -103,6 +103,10 @@ test -s "$OUT/api/index.html" || {
 }
 
 cp "$WEB/index.html" "$OUT/index.html"
+# A second page built from the same two files: the trading workspace, which is
+# several specifications rather than one, so it says how a page of charts is put
+# together from the same runtime.
+cp "$WEB/trading.html" "$OUT/trading.html"
 # The GPU viewer, and the faces it draws text with. Both are fetched by the
 # page at run time, so both have to sit beside it.
 mkdir -p "$OUT/gl/fonts"
@@ -130,5 +134,5 @@ if [ "$(cd "$OUT" && pwd)" != "$(cd "$STAGE" && pwd)" ]; then
   cp "$STAGE/vela_web.js" "$OUT/vela_web.js"
   cp "$STAGE/vela_targets.js" "$OUT/vela_targets.js"
 fi
-printf '  %s\n' "$OUT/index.html" "$OUT/vela_web.js" "$OUT/vela_targets.js" "$OUT/gl/evg-webgl.js"
+printf '  %s\n' "$OUT/index.html" "$OUT/trading.html" "$OUT/vela_web.js" "$OUT/vela_targets.js" "$OUT/gl/evg-webgl.js"
 echo "open it with:  python3 -m http.server -d $OUT"
